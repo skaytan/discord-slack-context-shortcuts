@@ -7,6 +7,46 @@
 
 const PLUGIN_NAME = "SlackContextShortcuts";
 
+const MENU_STYLES = `
+#message[role="menu"] [role="menuitem"] [class^="label_"],
+#message[role="menu"] [role="menuitem"] [class*=" label_"],
+#message[role="menu"] [role="menuitem"] *:has(> .scs-label-row) {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#message[role="menu"] [role="menuitem"] .scs-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 24px;
+}
+
+#message[role="menu"] [role="menuitem"] .scs-label-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#message[role="menu"] [role="menuitem"] .scs-shortcut {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: var(--text-muted, rgba(255, 255, 255, 0.5));
+    text-align: right;
+}
+
+#message[role="menu"] [role="menuitem"][class*="focused"] .scs-shortcut,
+#message[role="menu"] [role="menuitem"]:hover .scs-shortcut {
+    color: currentColor;
+    opacity: 0.85;
+}
+`;
+
 const ACTION_DEFINITIONS = [
     {
         id: "edit",
@@ -148,6 +188,7 @@ function extractText(value) {
     if (typeof value === "number") return String(value);
     if (Array.isArray(value)) return value.map(extractText).join("");
     if (value && typeof value === "object" && value.props) {
+        if (value.props.className === "scs-shortcut") return "";
         return extractText(value.props.children ?? value.props.label);
     }
     return "";
@@ -159,15 +200,18 @@ function stripShortcutSuffix(text) {
 
 function appendShortcutToLabel(label, hint) {
     if (!label || !hint) return label;
-    const suffix = ` [${hint}]`;
-    const currentText = extractText(label).trim();
-    if (!currentText || currentText.endsWith(suffix.trim())) {
+    if (BdApi.React.isValidElement(label) && label.props?.["data-scs-annotated"]) {
         return label;
     }
-    if (typeof label === "string") {
-        return `${label}${suffix}`;
-    }
-    return BdApi.React.createElement(BdApi.React.Fragment, null, label, suffix);
+    const currentText = extractText(label).trim();
+    if (!currentText) return label;
+
+    return BdApi.React.createElement(
+        "span",
+        { className: "scs-label-row", "data-scs-annotated": "true" },
+        BdApi.React.createElement("span", { className: "scs-label-text" }, label),
+        BdApi.React.createElement("span", { className: "scs-shortcut", "aria-hidden": "true" }, hint)
+    );
 }
 
 function isEditableElement(target) {
@@ -193,6 +237,7 @@ module.exports = class SlackContextShortcuts {
 
     start() {
         this.loadSettings();
+        BdApi.DOM?.addStyle?.(PLUGIN_NAME, MENU_STYLES);
         this.patchMessageContextMenu();
         document.addEventListener("keydown", this.boundOnKeyDown, { capture: true });
     }
@@ -203,6 +248,7 @@ module.exports = class SlackContextShortcuts {
             this.unpatchContextMenu();
             this.unpatchContextMenu = null;
         }
+        BdApi.DOM?.removeStyle?.(PLUGIN_NAME);
         this.activeMenu = null;
     }
 
@@ -411,7 +457,7 @@ module.exports = class SlackContextShortcuts {
 
         const menuItems = menuEl.querySelectorAll('[role="menuitem"]');
         for (const el of menuItems) {
-            const labelEl = el.querySelector('[class*="label"]');
+            const labelEl = el.querySelector('.scs-label-text, [class*="label"]');
             const text = stripShortcutSuffix((labelEl ? labelEl.textContent : el.textContent) || "");
             if (actionDef.labelPatterns.some((pattern) => pattern.test(text))) {
                 return el;
@@ -574,8 +620,8 @@ module.exports = class SlackContextShortcuts {
                 {
                     type: "switch",
                     id: "showHints",
-                    name: "Show Shortcut Labels in Context Menu",
-                    note: "Append shortcut tags like [E], [R], [T] directly to message context menu item text.",
+                    name: "Show Right-Aligned Shortcut Labels",
+                    note: "Display Slack-style shortcut keys (E, R, T, etc.) on the right side of message context menu items.",
                     value: this.settings.showHints
                 },
                 {
