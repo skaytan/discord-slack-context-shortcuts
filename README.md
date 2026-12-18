@@ -24,7 +24,7 @@ You can enable and customize these in **BetterDiscord -> Plugins -> SlackContext
 - `Q` — Inline Reply (Discord's standard quote reply)
 - `L` — Copy Message Link
 
-All shortcut keys and on-menu shortcut hints (`E`, `R`, `T`, etc.) can be toggled or rebound in the plugin settings panel.
+All shortcut keys and inline menu label tags (e.g., `Edit Message [E]`, `Add Reaction [R]`, `Create Thread [T]`) can be toggled or rebound in the plugin settings panel.
 
 ## Installing on Windows BetterDiscord
 

@@ -153,6 +153,23 @@ function extractText(value) {
     return "";
 }
 
+function stripShortcutSuffix(text) {
+    return text.replace(/\s*\[[^\]]+\]\s*$/, "").trim();
+}
+
+function appendShortcutToLabel(label, hint) {
+    if (!label || !hint) return label;
+    const suffix = ` [${hint}]`;
+    const currentText = extractText(label).trim();
+    if (!currentText || currentText.endsWith(suffix.trim())) {
+        return label;
+    }
+    if (typeof label === "string") {
+        return `${label}${suffix}`;
+    }
+    return BdApi.React.createElement(BdApi.React.Fragment, null, label, suffix);
+}
+
 function isEditableElement(target) {
     if (!target || typeof target.closest !== "function") return false;
     return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
@@ -221,10 +238,11 @@ module.exports = class SlackContextShortcuts {
             if (id && def.menuIds.includes(id)) return def;
         }
         if (labelText) {
+            const cleanLabel = stripShortcutSuffix(labelText);
             for (const def of ACTION_DEFINITIONS) {
                 const config = this.settings.shortcuts[def.id];
                 if (!config?.enabled || !config.key) continue;
-                if (def.labelPatterns.some((pattern) => pattern.test(labelText.trim()))) {
+                if (def.labelPatterns.some((pattern) => pattern.test(cleanLabel))) {
                     return def;
                 }
             }
@@ -283,18 +301,22 @@ module.exports = class SlackContextShortcuts {
                     updatedChildren = walkAndAnnotate(nodeProps.children);
                 }
 
-                let hintToApply = null;
-                if (this.settings.showHints && !nodeProps.hint && !nodeProps.disabled) {
+                let updatedLabel = null;
+                if (this.settings.showHints && nodeProps.label && !nodeProps.disabled) {
                     const matchedAction = this.getActionForMenuItem(itemId, labelText);
                     if (matchedAction) {
-                        hintToApply = formatKeyHint(this.settings.shortcuts[matchedAction.id]?.key);
+                        const hint = formatKeyHint(this.settings.shortcuts[matchedAction.id]?.key);
+                        const annotatedLabel = appendShortcutToLabel(nodeProps.label, hint);
+                        if (annotatedLabel !== nodeProps.label) {
+                            updatedLabel = annotatedLabel;
+                        }
                     }
                 }
 
                 const childrenChanged = updatedChildren !== nodeProps.children;
-                if (hintToApply || childrenChanged) {
+                if (updatedLabel || childrenChanged) {
                     const overrideProps = {};
-                    if (hintToApply) overrideProps.hint = hintToApply;
+                    if (updatedLabel) overrideProps.label = updatedLabel;
                     if (childrenChanged) overrideProps.children = updatedChildren;
                     return BdApi.React.cloneElement(node, overrideProps);
                 }
@@ -364,8 +386,11 @@ module.exports = class SlackContextShortcuts {
         }
 
         for (const entry of this.activeMenu.itemsList) {
-            if (entry.label && actionDef.labelPatterns.some((pattern) => pattern.test(entry.label.trim()))) {
-                return entry;
+            if (entry.label) {
+                const cleanLabel = stripShortcutSuffix(entry.label);
+                if (actionDef.labelPatterns.some((pattern) => pattern.test(cleanLabel))) {
+                    return entry;
+                }
             }
         }
 
@@ -387,7 +412,7 @@ module.exports = class SlackContextShortcuts {
         const menuItems = menuEl.querySelectorAll('[role="menuitem"]');
         for (const el of menuItems) {
             const labelEl = el.querySelector('[class*="label"]');
-            const text = (labelEl ? labelEl.textContent : el.textContent)?.trim() || "";
+            const text = stripShortcutSuffix((labelEl ? labelEl.textContent : el.textContent) || "");
             if (actionDef.labelPatterns.some((pattern) => pattern.test(text))) {
                 return el;
             }
@@ -549,8 +574,8 @@ module.exports = class SlackContextShortcuts {
                 {
                     type: "switch",
                     id: "showHints",
-                    name: "Show Shortcut Hints in Context Menu",
-                    note: "Display the shortcut key (E, R, T, etc.) on the right side of message context menu items.",
+                    name: "Show Shortcut Labels in Context Menu",
+                    note: "Append shortcut tags like [E], [R], [T] directly to message context menu item text.",
                     value: this.settings.showHints
                 },
                 {
